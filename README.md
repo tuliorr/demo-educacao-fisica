@@ -26,8 +26,9 @@ bash setup-mac.sh
 
 Selecione a **Mão dianteira** da pessoa filmada. O painel classifica o golpe da mão dianteira como jab e o da traseira como direto.
 
-- **Vídeo gravado.** Clique em **Escolher vídeo…**. Ao final, **Abrir resultados** leva ao MP4 com pose e gráficos e aos CSVs de golpes e movimento, salvos em `boxe/resultados/`.
 - **Ao vivo.** Selecione a câmera e clique em **Ativar câmera**. Use **Atualizar** se precisar recarregar a lista. No Mac, o iPhone aparece como opção quando a Câmera de Continuidade está disponível. [Configuração da Apple](https://support.apple.com/pt-br/102546)
 - **Desafio.** Com a câmera ativa, digite o nome do aluno e clique em **Desafio de 20 s**. A rodada começa após 3 segundos de contagem regressiva. O ranking da sessão guarda a melhor marca de cada aluno em **Mais golpes** e **Golpe mais veloz**.
+
+Para projetar, ajuste ou maximize a janela na tela do projetor. A prévia mantém o enquadramento da câmera, e os gráficos e contadores ficam ao lado do vídeo.
 
 Para gerar a amostra em vídeo, acrescente `--amostra` ao comando de instalação. O MP4 e a imagem do resultado ficam em `boxe/resultados/desafio-amostra/`. [Clipe de KoolShooters no Pexels](https://www.pexels.com/video/a-woman-punching-in-the-air-9943940/)

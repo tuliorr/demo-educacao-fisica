@@ -153,16 +153,18 @@ class SessaoBoxe:
         self.marcas = deque()
         self.eventos_quadro = []
         self.ultimo_golpe = None
+        self.pose_visivel = False
 
     def close(self):
         self.pose.close()
 
-    def processar(self, frame, tempo, quadro, *, contar_golpes=True):
+    def processar(self, frame, tempo, quadro, *, contar_golpes=True, sobrepor_metricas=True):
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         self.ultimo_ms = max(self.ultimo_ms + 1, round(1000 * tempo))
         imagem = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
         resultado = self.pose.detect_for_video(imagem, self.ultimo_ms)
         landmarks = resultado.pose_landmarks[0] if resultado.pose_landmarks else None
+        self.pose_visivel = landmarks is not None
         bracos = {}
         posicoes = {}
         if landmarks is not None and resultado.pose_world_landmarks:
@@ -211,6 +213,8 @@ class SessaoBoxe:
         ativos = [lado for lado in self.recentes if tempo - self.recentes[lado] < 0.45]
         if landmarks is not None:
             sobrepor_pose(frame, landmarks, ativos)
+        if not sobrepor_metricas:
+            return frame
         largura = frame.shape[1]
         cv2.rectangle(frame, (0, 0), (largura, 63), (26, 25, 25), -1)
         escala_texto = min(0.66, largura / 640)

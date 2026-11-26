@@ -54,9 +54,9 @@ def texto(imagem, valor, x, y, tamanho=0.46, cor=TEXTO):
     cv2.putText(imagem, valor, (x, y), cv2.FONT_HERSHEY_SIMPLEX, tamanho, cor, 1, cv2.LINE_AA)
 
 
-def desenhar_eixo(painel, inicio, historico, golpes, cores, topo, indice, titulo, passo):
-    esquerda, direita = 46, painel.shape[1] - 24
-    inferior = topo + 48
+def desenhar_eixo(painel, inicio, historico, golpes, cores, topo, indice, titulo, passo, *, altura=48, escala=1):
+    esquerda, direita = round(46 * escala), painel.shape[1] - round(24 * escala)
+    inferior = topo + altura
     valores = [medida[indice] for _, medidas in historico for medida in medidas.values()
                if medida[indice] is not None]
     limite = max(passo, ceil(max(valores, default=0) / passo) * passo)
@@ -64,24 +64,26 @@ def desenhar_eixo(painel, inicio, historico, golpes, cores, topo, indice, titulo
     def x(tempo):
         return round(esquerda + (tempo - inicio) / JANELA_S * (direita - esquerda))
 
-    texto(painel, titulo, esquerda, topo - 7)
+    if titulo:
+        texto(painel, titulo, esquerda, topo - 7)
     for y, valor in ((topo, limite), (inferior, 0)):
         cv2.line(painel, (esquerda, y), (direita, y), GRADE, 1)
-        texto(painel, str(valor), 8, y + 4, 0.4, TEXTO_EIXO)
+        texto(painel, str(valor), 8, y + 4, 0.4 * escala, TEXTO_EIXO)
     for segundo in range(int(JANELA_S) + 1):
         coluna = x(inicio + segundo)
         cv2.line(painel, (coluna, topo), (coluna, inferior), GRADE, 1)
         if indice == 1:
-            texto(painel, f"{inicio + segundo:.1f}", coluna - 9, inferior + 16, 0.38, TEXTO_EIXO)
+            texto(painel, f"{inicio + segundo:.1f}", coluna - round(9 * escala), inferior + round(16 * escala),
+                  0.38 * escala, TEXTO_EIXO)
 
     for tempo, tipo, lado in golpes:
         coluna = x(tempo)
         cv2.line(painel, (coluna, topo), (coluna, inferior), MARCA_GOLPE, 1)
         if indice == 0:
-            texto(painel, tipo[0].upper(), coluna + 2, topo + 11, 0.36, cores[lado])
+            texto(painel, tipo[0].upper(), coluna + 2, topo + round(11 * escala), 0.36 * escala, cores[lado])
 
     if not valores:
-        texto(painel, "Aguardando medidas dos punhos", esquerda + 8, topo + 31, 0.45, TEXTO_EIXO)
+        texto(painel, "Sem medidas", esquerda + 8, topo + min(31, altura - 2), 0.45 * escala, TEXTO_EIXO)
         return
     for lado, cor in cores.items():
         anterior = None
@@ -93,11 +95,21 @@ def desenhar_eixo(painel, inicio, historico, golpes, cores, topo, indice, titulo
                 continue
             ponto = (x(tempo), round(inferior - valor / limite * (inferior - topo)))
             if anterior is None or tempo - anterior[0] > INTERVALO_MAXIMO_S:
-                cv2.circle(painel, ponto, 1, cor, -1, cv2.LINE_AA)
+                cv2.circle(painel, ponto, round(escala), cor, -1, cv2.LINE_AA)
             else:
-                cv2.line(painel, anterior[1], ponto, cor, 1 if lacuna else 2, cv2.LINE_AA)
+                cv2.line(painel, anterior[1], ponto, cor, 1 if lacuna else round(2 * escala), cv2.LINE_AA)
             anterior = tempo, ponto
             lacuna = False
+
+
+def grafico_ao_vivo(largura, altura, historico, golpes, cores, indice):
+    painel = np.full((altura, largura, 3), FUNDO, dtype=np.uint8)
+    if largura < 150 or altura < 45:
+        return painel
+    inicio = max(0, historico[-1][0] - JANELA_S) if historico else 0
+    desenhar_eixo(painel, inicio, historico, golpes, cores, 12, indice, "", (5, 50)[indice],
+                  altura=altura - 36, escala=1.4)
+    return painel
 
 
 def compor_painel(frame, historico, golpes, ultimo_golpe, cores):

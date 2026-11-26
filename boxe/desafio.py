@@ -24,6 +24,14 @@ def em_andamento(tempo):
     return tempo is not None and PREPARACAO_S <= tempo < FIM_S
 
 
+def segundos_restantes(tempo):
+    if tempo is None:
+        return DURACAO_S
+    if tempo < PREPARACAO_S:
+        return ceil(PREPARACAO_S - tempo)
+    return max(0, ceil(FIM_S - tempo))
+
+
 class Rodada:
     def __init__(self):
         self.total_golpes = 0
@@ -35,7 +43,7 @@ class Rodada:
         veloz = "Sem medida" if self.pico_vel is None else f"{self.pico_vel:.2f} T/s ({self.tipo_mais_veloz})"
         return f"Golpes: {self.total_golpes}    |    Mais veloz: {veloz}"
 
-    def atualizar(self, frame, tempo, eventos):
+    def registrar(self, tempo, eventos):
         if em_andamento(tempo):
             for golpe in eventos:
                 self.total_golpes += 1
@@ -45,6 +53,9 @@ class Rodada:
                 if self.pico_vel is None or pico > self.pico_vel:
                     self.pico_vel = pico
                     self.tipo_mais_veloz = golpe.tipo
+
+    def atualizar(self, frame, tempo, eventos):
+        self.registrar(tempo, eventos)
         return sobrepor_painel(frame, self, tempo)
 
 
@@ -127,7 +138,7 @@ def sobrepor_painel(frame, rodada, tempo):
     painel = np.full((ALTURA_PAINEL, largura, 3), FUNDO, dtype=np.uint8)
     texto(painel, f"DESAFIO DE {DURACAO_S} S", (16, 24), 0.59, DESTAQUE, 2)
     cor = DESTAQUE
-    restante = DURACAO_S
+    restante = segundos_restantes(tempo)
     progresso = 0.0
     if tempo is None:
         titulo = "Pronto para comecar"
@@ -135,17 +146,14 @@ def sobrepor_painel(frame, rodada, tempo):
     elif tempo < PREPARACAO_S:
         titulo = "Prepare-se"
         detalhe = f"Comece quando o cronometro mostrar 00:{DURACAO_S:02}"
-        restante = ceil(PREPARACAO_S - tempo)
     elif em_andamento(tempo):
         titulo = "Rodada em andamento"
         detalhe = rodada.resumo
-        restante = ceil(FIM_S - tempo)
         progresso = (tempo - PREPARACAO_S) / DURACAO_S
         cor = ATIVO
     else:
         titulo = "Resultado da rodada"
         detalhe = rodada.resumo
-        restante = 0
         progresso = 1.0
 
     texto(painel, titulo, (16, 60), 0.88, BRANCO, 2)

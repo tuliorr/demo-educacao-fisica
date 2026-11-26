@@ -1,37 +1,23 @@
-"""Painel de boxe para analisar um vídeo ou usar uma câmera ao vivo."""
+"""Painel de boxe por câmera ao vivo."""
 
-import os
-import shutil
-import subprocess
 import sys
 import tkinter as tk
 from collections import deque
 from contextlib import ExitStack
-from dataclasses import dataclass
-from datetime import datetime
-from pathlib import Path
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
 from time import perf_counter
-from tkinter import filedialog, messagebox, ttk
-from uuid import uuid4
+from tkinter import messagebox, ttk
 
 import cv2
 import sounddevice
 
 from boxe import analisar as boxe
 from boxe import desafio
+from boxe.painel import AZUL, CARTAO, FUNDO, SUAVE, TEXTO, QuadroAoVivo, Visualizacao
 
 
 MODELO_BOXE = boxe.PASTA / "modelos" / "pose_landmarker_full.task"
-
-
-@dataclass(frozen=True)
-class Retorno:
-    mensagem: str
-    pasta: Path | None = None
-    limpar: bool = True
-    rodada: desafio.Rodada | None = None
 
 
 def listar_cameras():
@@ -100,31 +86,26 @@ def rodar_camera(dispositivo, guarda, parar, mostrar, iniciar_rodada, concluir_r
                 if max(altura, largura) > 960:
                     escala = 960 / max(altura, largura)
                     frame = cv2.resize(frame, None, fx=escala, fy=escala, interpolation=cv2.INTER_AREA)
-                tempo_rodada = desafio.FIM_S if inicio_rodada is None else captura - inicio_rodada
-                contar_golpes = rodada is None or desafio.em_andamento(tempo_rodada)
-                frame = sessao.processar(frame, captura - inicio, quadro, contar_golpes=contar_golpes)
+                tempo_rodada = None
                 if rodada is not None:
-                    frame = rodada.atualizar(frame, tempo_rodada, sessao.eventos_quadro)
-                mostrar(frame)
+                    tempo_rodada = desafio.FIM_S if inicio_rodada is None else captura - inicio_rodada
+                contar_golpes = rodada is None or desafio.em_andamento(tempo_rodada)
+                frame = sessao.processar(frame, captura - inicio, quadro, contar_golpes=contar_golpes,
+                                         sobrepor_metricas=False)
+                mais_veloz = None
+                if rodada is not None:
+                    rodada.registrar(tempo_rodada, sessao.eventos_quadro)
+                    if rodada.pico_vel is not None:
+                        mais_veloz = rodada.tipo_mais_veloz, rodada.pico_vel
+                mostrar(QuadroAoVivo(frame, tuple(sessao.historico), tuple(sessao.marcas),
+                                    sessao.contagem["jab"], sessao.contagem["direto"], sessao.ultimo_golpe,
+                                    sessao.pose_visivel, tempo_rodada, mais_veloz))
                 if inicio_rodada is not None and tempo_rodada >= desafio.FIM_S:
                     inicio_rodada = None
                     concluir_rodada(rodada)
                 quadro += 1
     finally:
         cap.release()
-
-
-def rodar_video(video, guarda, mostrar):
-    base = boxe.PASTA / "resultados"
-    base.mkdir(exist_ok=True)
-    destino = base / f"demo-{datetime.now():%Y%m%d-%H%M%S}-{uuid4().hex[:6]}"
-    destino.mkdir()
-    try:
-        boxe.analisar(video, destino, MODELO_BOXE, guarda, mostrar=mostrar)
-    except Exception:
-        shutil.rmtree(destino)
-        raise
-    return destino
 
 
 class Painel:
@@ -137,65 +118,79 @@ class Painel:
         self.ativo = False
         self.camera_pronta = False
         self.fechando = False
-        self.resultado = None
-        self.foto = None
         self.nome_rodada = None
         self.ranking = desafio.Ranking()
         self.janela_ranking = None
         self.cameras = {}
 
-        janela.title("RAIA | Seminário de Educação Física")
-        janela.geometry("960x720")
-        janela.minsize(700, 460)
+        janela.title("RAIA | Boxe de sombra")
+        janela.configure(bg=FUNDO)
+        largura_tela, altura_tela = janela.winfo_screenwidth(), janela.winfo_screenheight()
+        largura = min(1240, int(largura_tela * 0.94))
+        altura = min(760, int(altura_tela * 0.87))
+        janela.geometry(f"{largura}x{altura}+{(largura_tela - largura) // 2}+{max(8, (altura_tela - altura) // 3)}")
+        janela.minsize(min(780, largura), min(500, altura))
         janela.columnconfigure(0, weight=1)
         janela.rowconfigure(2, weight=1)
         janela.protocol("WM_DELETE_WINDOW", self.fechar)
 
-        cabecalho = ttk.Frame(janela, padding=(16, 14, 16, 8))
-        cabecalho.grid(row=0, sticky="ew")
-        ttk.Label(cabecalho, text="Boxe de sombra", font=("TkDefaultFont", 17, "bold")).pack(anchor="w")
-        ttk.Label(cabecalho, text="Enquadre uma pessoa, com os dois braços visíveis.").pack(anchor="w", pady=(4, 0))
+        estilo = ttk.Style(janela)
+        estilo.theme_use("clam")
+        for nome, fundo, texto, realce in (
+            ("Controle.TButton", CARTAO, TEXTO, "#30445a"),
+            ("Acao.TButton", AZUL, FUNDO, "#b5ebff"),
+        ):
+            estilo.configure(nome, background=fundo, foreground=texto, bordercolor="#46586d",
+                             lightcolor=fundo, darkcolor=fundo, padding=(9, 5), font=("TkDefaultFont", 10, "bold"))
+            estilo.map(nome, background=[("disabled", "#202b39"), ("active", realce)],
+                       foreground=[("disabled", "#8797ab")])
+        for nome in ("Controle.TEntry", "Controle.TCombobox"):
+            estilo.configure(nome, fieldbackground=CARTAO, background=CARTAO, foreground=TEXTO,
+                             bordercolor="#46586d", lightcolor=CARTAO, darkcolor=CARTAO, arrowcolor=AZUL,
+                             insertcolor=TEXTO, padding=(5, 4))
+            estilo.map(nome, fieldbackground=[("readonly", CARTAO), ("disabled", CARTAO)],
+                       foreground=[("disabled", "#a2b1c2")])
 
-        barra = ttk.Frame(janela, padding=(16, 4, 16, 10))
-        barra.grid(row=1, sticky="ew")
-        controles = ttk.Frame(barra)
-        controles.pack(fill="x")
-        ttk.Label(controles, text="Mão dianteira").pack(side="left")
-        self.guarda = ttk.Combobox(controles, values=tuple(boxe.BRACOS), state="readonly", width=8)
+        cabecalho = tk.Frame(janela, bg=FUNDO)
+        cabecalho.grid(row=0, sticky="ew", padx=16, pady=(10, 6))
+        tk.Label(cabecalho, text="Boxe de sombra", bg=FUNDO, fg=TEXTO,
+                 font=("TkDefaultFont", 20, "bold")).pack(side="left")
+        self.abrir_ranking = ttk.Button(cabecalho, text="Ranking", command=self.mostrar_ranking,
+                                       style="Controle.TButton")
+        self.abrir_ranking.pack(side="right")
+        self.comecar_rodada = ttk.Button(cabecalho, text=f"Desafio de {desafio.DURACAO_S} s",
+                                       command=self.iniciar_rodada, style="Acao.TButton", state="disabled")
+        self.comecar_rodada.pack(side="right", padx=(6, 8))
+        self.nome_aluno = ttk.Entry(cabecalho, width=18, style="Controle.TEntry")
+        self.nome_aluno.pack(side="right")
+        tk.Label(cabecalho, text="Aluno", bg=FUNDO, fg=SUAVE).pack(side="right", padx=(8, 5))
+
+        controles = tk.Frame(janela, bg=FUNDO)
+        controles.grid(row=1, sticky="ew", padx=16, pady=(0, 10))
+        controles.columnconfigure(1, weight=1)
+        tk.Label(controles, text="Câmera", bg=FUNDO, fg=SUAVE).grid(row=0, column=0, padx=(0, 5))
+        self.camera = ttk.Combobox(controles, state="readonly", width=18, style="Controle.TCombobox")
+        self.camera.grid(row=0, column=1, sticky="ew", padx=(0, 6))
+        self.atualizar_cameras = ttk.Button(controles, text="Atualizar", command=self.carregar_cameras,
+                                           style="Controle.TButton")
+        self.atualizar_cameras.grid(row=0, column=2, padx=(0, 12))
+        tk.Label(controles, text="Mão dianteira", bg=FUNDO, fg=SUAVE).grid(row=0, column=3, padx=(0, 5))
+        self.guarda = ttk.Combobox(controles, values=tuple(boxe.BRACOS), state="readonly", width=8,
+                                 style="Controle.TCombobox")
         self.guarda.set("esquerda")
-        self.guarda.pack(side="left", padx=(4, 12))
-        ttk.Label(controles, text="Câmera").pack(side="left")
-        self.camera = ttk.Combobox(controles, state="readonly", width=24)
-        self.camera.pack(side="left", padx=(4, 6))
-        self.atualizar_cameras = ttk.Button(controles, text="Atualizar", command=self.carregar_cameras)
-        self.atualizar_cameras.pack(side="left", padx=(0, 12))
-        self.abrir_camera = ttk.Button(controles, text="Ativar câmera", command=self.iniciar_camera)
-        self.abrir_camera.pack(side="left", padx=(0, 6))
-        self.interromper = ttk.Button(controles, text="Parar", command=self.parar.set, state="disabled")
-        self.interromper.pack(side="left")
+        self.guarda.grid(row=0, column=4, padx=(0, 10))
+        self.abrir_camera = ttk.Button(controles, text="Ativar câmera", command=self.iniciar_camera,
+                                      style="Acao.TButton")
+        self.abrir_camera.grid(row=0, column=5, padx=(0, 6))
+        self.interromper = ttk.Button(controles, text="Parar", command=self.parar.set,
+                                     style="Controle.TButton", state="disabled")
+        self.interromper.grid(row=0, column=6)
 
-        botoes_desafio = ttk.Frame(barra)
-        botoes_desafio.pack(fill="x", pady=(6, 0))
-        self.abrir_video = ttk.Button(botoes_desafio, text="Escolher vídeo…", command=self.escolher_video)
-        self.abrir_video.pack(side="left", padx=(0, 12))
-        ttk.Label(botoes_desafio, text="Aluno").pack(side="left")
-        self.nome_aluno = ttk.Entry(botoes_desafio, width=25)
-        self.nome_aluno.pack(side="left", padx=(4, 6))
-        self.comecar_rodada = ttk.Button(botoes_desafio, text=f"Desafio de {desafio.DURACAO_S} s",
-                                       command=self.iniciar_rodada, state="disabled")
-        self.comecar_rodada.pack(side="left", padx=(0, 6))
-        self.abrir_ranking = ttk.Button(botoes_desafio, text="Ranking", command=self.mostrar_ranking)
-        self.abrir_ranking.pack(side="left")
-
-        self.tela = tk.Label(janela, bg="#17212b", fg="#e0e8ef", text="Escolha uma fonte para começar",
-                             font=("TkDefaultFont", 13), borderwidth=0)
-        self.tela.grid(row=2, padx=16, sticky="nsew")
-        rodape = ttk.Frame(janela, padding=(16, 10))
-        rodape.grid(row=3, sticky="ew")
-        self.status = tk.StringVar(value="Pronto. O processamento é local.")
-        ttk.Label(rodape, textvariable=self.status, wraplength=600).pack(side="left", fill="x", expand=True)
-        self.abrir_pasta = ttk.Button(rodape, text="Abrir resultados", command=self.mostrar_resultados, state="disabled")
-        self.abrir_pasta.pack(side="right")
+        self.visualizacao = Visualizacao(janela)
+        self.visualizacao.grid(row=2, padx=16, sticky="nsew")
+        self.status = tk.StringVar()
+        tk.Label(janela, textvariable=self.status, bg=FUNDO, fg=SUAVE, anchor="w",
+                 font=("TkDefaultFont", 10)).grid(row=3, padx=16, pady=(6, 8), sticky="ew")
         self.carregar_cameras()
         self.atualizar_tela()
 
@@ -214,8 +209,19 @@ class Painel:
 
     def iniciar_camera(self):
         dispositivo = self.cameras.get(self.camera.get())
-        if dispositivo is not None:
-            self.iniciar(dispositivo=dispositivo)
+        if dispositivo is None or self.ativo:
+            return
+        guarda = self.guarda.get()
+        self.ativo = True
+        self.camera_pronta = False
+        self.nome_rodada = None
+        self.parar.clear()
+        self.sinal_rodada.clear()
+        self.quadros.clear()
+        self.visualizacao.limpar("Abrindo a câmera…")
+        self.status.set("Abrindo a câmera…")
+        self.alternar_controles()
+        Thread(target=self.executar, args=(guarda, dispositivo)).start()
 
     def iniciar_rodada(self):
         if not self.camera_pronta or self.nome_rodada is not None or self.parar.is_set():
@@ -230,52 +236,23 @@ class Painel:
         self.status.set(f"{nome} · Acompanhe o cronômetro na prévia.")
         self.sinal_rodada.set()
 
-    def escolher_video(self):
-        arquivo = filedialog.askopenfilename(
-            parent=self.janela, title="Escolher um vídeo", initialdir=boxe.PASTA.parent,
-            filetypes=[("Vídeos", "*.mp4 *.mov *.avi *.mkv *.webm"), ("Todos os arquivos", "*.*")],
-        )
-        if arquivo:
-            self.iniciar(video=Path(arquivo))
-
-    def iniciar(self, *, dispositivo=None, video=None):
-        guarda = self.guarda.get()
-        self.ativo = True
-        self.camera_pronta = False
-        self.nome_rodada = None
-        self.parar.clear()
-        self.sinal_rodada.clear()
-        self.resultado = None
-        self.quadros.clear()
-        self.foto = None
-        self.tela.configure(image="", text="Carregando modelo…")
-        self.status.set("Analisando vídeo…" if video else "Abrindo a câmera…")
-        self.alternar_controles()
-        Thread(target=self.executar, args=(guarda, dispositivo, video)).start()
-
-    def executar(self, guarda, dispositivo, video):
-        def mostrar(frame):
+    def executar(self, guarda, dispositivo):
+        def mostrar(quadro):
             if self.parar.is_set():
                 raise InterruptedError
-            self.quadros.append(frame)
+            self.quadros.append(quadro)
 
-        def concluir_rodada(rodada):
-            self.mensagens.put(Retorno("Rodada concluída.", rodada=rodada))
-
+        mensagem = "Câmera encerrada."
         try:
-            if video is not None:
-                destino = rodar_video(video, guarda, mostrar)
-                self.mensagens.put(Retorno(f"Análise concluída. Arquivos em {destino.name}.", pasta=destino, limpar=False))
-            else:
-                rodar_camera(dispositivo, guarda, self.parar, mostrar, self.sinal_rodada, concluir_rodada)
-                self.mensagens.put(Retorno("Câmera encerrada."))
+            rodar_camera(dispositivo, guarda, self.parar, mostrar, self.sinal_rodada, self.mensagens.put)
         except InterruptedError:
-            self.mensagens.put(Retorno("Análise cancelada." if video else "Câmera encerrada."))
+            pass
         except Exception as erro:
-            self.mensagens.put(Retorno(str(erro)))
+            mensagem = str(erro)
+        self.mensagens.put(mensagem)
 
     def alternar_controles(self):
-        for controle in (self.camera, self.atualizar_cameras, self.guarda, self.abrir_video):
+        for controle in (self.camera, self.atualizar_cameras, self.guarda):
             controle.state(["disabled" if self.ativo else "!disabled"])
         pode_abrir_camera = bool(self.cameras) and not self.ativo
         self.abrir_camera.state(["!disabled" if pode_abrir_camera else "disabled"])
@@ -284,21 +261,13 @@ class Painel:
         pode_editar_nome = not self.ativo or pode_jogar
         self.nome_aluno.state(["!disabled" if pode_editar_nome else "disabled"])
         self.interromper.state(["!disabled" if self.ativo else "disabled"])
-        self.abrir_pasta.state(["!disabled" if self.resultado else "disabled"])
 
     def atualizar_tela(self):
         if self.quadros:
-            frame = self.quadros.pop()
-            altura, largura = frame.shape[:2]
-            escala = min(self.tela.winfo_width() / largura, self.tela.winfo_height() / altura, 1.25)
-            w, h = max(1, int(largura * escala)), max(1, int(altura * escala))
-            rgb = cv2.cvtColor(cv2.resize(frame, (w, h)), cv2.COLOR_BGR2RGB)
-            dados = f"P6\n{w} {h}\n255\n".encode("ascii") + rgb.tobytes()
-            self.foto = tk.PhotoImage(data=dados, format="PPM", master=self.janela)
-            self.tela.configure(image=self.foto, text="")
-            if self.status.get() == "Abrindo a câmera…":
+            self.visualizacao.atualizar(self.quadros.pop())
+            if not self.camera_pronta:
                 self.camera_pronta = True
-                self.status.set("Câmera ao vivo. Preencha o nome para iniciar o desafio.")
+                self.status.set("Enquadre uma pessoa com os dois braços visíveis.")
                 self.alternar_controles()
 
         while True:
@@ -306,21 +275,18 @@ class Painel:
                 retorno = self.mensagens.get_nowait()
             except Empty:
                 break
-            if retorno.rodada is not None:
-                self.concluir_rodada(retorno.rodada)
+            if isinstance(retorno, desafio.Rodada):
+                self.concluir_rodada(retorno)
                 continue
             self.ativo = False
             self.camera_pronta = False
             self.nome_rodada = None
-            self.resultado = retorno.pasta
             if self.fechando:
                 self.janela.destroy()
                 return
-            self.status.set(retorno.mensagem)
-            if retorno.limpar:
-                self.quadros.clear()
-                self.foto = None
-                self.tela.configure(image="", text="Escolha uma fonte para começar")
+            self.status.set(retorno)
+            self.quadros.clear()
+            self.visualizacao.limpar()
             self.alternar_controles()
         self.janela.after(25, self.atualizar_tela)
 
@@ -407,15 +373,6 @@ class Painel:
                                parent=self.janela_ranking):
             self.ranking.remover(nome)
             self.atualizar_ranking()
-
-    def mostrar_resultados(self):
-        try:
-            if sys.platform == "darwin":
-                subprocess.run(["/usr/bin/open", str(self.resultado)], check=True)
-            else:
-                os.startfile(self.resultado)
-        except (OSError, subprocess.CalledProcessError) as erro:
-            messagebox.showerror("Resultados", str(erro), parent=self.janela)
 
     def fechar(self):
         if self.ativo:

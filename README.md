@@ -6,18 +6,16 @@ Painel local para contar jabs e diretos, visualizar a pose e acompanhar o movime
 
 Use **Python 3.11 de 64 bits com Tcl/Tk**. Os scripts criam `.venv`, instalam as dependências e baixam o modelo pré-treinado do MediaPipe. A instalação requer internet. A análise roda localmente em CPU.
 
-**Windows** · Abra o Git Bash na raiz do RAIA com o Python do Windows disponível no `PATH`.
+**Windows** · Abra o Git Bash na pasta `demo-educacao-fisica` com o Python do Windows disponível no `PATH`.
 
 ```bash
-cd demo-educacao-fisica
 bash setup-windows.sh
 .venv/Scripts/python.exe demonstrar.py
 ```
 
-**macOS** · Abra o Terminal na raiz do RAIA. Use macOS 13 ou superior e Python nativo da arquitetura do Mac (Apple Silicon ou Intel).
+**macOS** · Abra o Terminal na pasta `demo-educacao-fisica`. Use macOS 13 ou superior e Python nativo da arquitetura do Mac (Apple Silicon ou Intel).
 
 ```bash
-cd demo-educacao-fisica
 bash setup-mac.sh
 .venv/bin/python demonstrar.py
 ```

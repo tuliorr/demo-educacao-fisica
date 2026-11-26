@@ -1,0 +1,6 @@
+/.venv/
+/.verificacao/
+__pycache__/
+/boxe/modelos/
+/boxe/exemplo.mp4
+/boxe/resultados/

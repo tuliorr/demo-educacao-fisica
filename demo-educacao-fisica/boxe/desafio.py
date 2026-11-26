@@ -10,7 +10,7 @@ import numpy as np
 
 
 PREPARACAO_S = 3
-DURACAO_S = 30
+DURACAO_S = 20
 FIM_S = PREPARACAO_S + DURACAO_S
 ALTURA_PAINEL = 132
 FUNDO = (35, 27, 21)
@@ -134,7 +134,7 @@ def sobrepor_painel(frame, rodada, tempo):
         detalhe = f"Fique em guarda e clique em Desafio de {DURACAO_S} s"
     elif tempo < PREPARACAO_S:
         titulo = "Prepare-se"
-        detalhe = "Comece quando o cronometro mostrar 00:30"
+        detalhe = f"Comece quando o cronometro mostrar 00:{DURACAO_S:02}"
         restante = ceil(PREPARACAO_S - tempo)
     elif em_andamento(tempo):
         titulo = "Rodada em andamento"
